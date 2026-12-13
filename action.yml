@@ -88,7 +88,40 @@ runs:
               ARCHIVE_NAME="vfox_${{ inputs.vfox-version }}_${VFOX_OS}_${VFOX_ARCH}.zip"
               DOWNLOAD_URL="https://github.com/version-fox/vfox/releases/download/v${{ inputs.vfox-version }}/${ARCHIVE_NAME}"
               curl -sSL "$DOWNLOAD_URL" -o "$TMP_DIR/$ARCHIVE_NAME"
-              unzip -j -o "$TMP_DIR/$ARCHIVE_NAME" '*/vfox.exe' -d "$VFOX_INSTALL_DIR"
+              if command -v unzip >/dev/null 2>&1; then
+                unzip -j -o "$TMP_DIR/$ARCHIVE_NAME" '*/vfox.exe' -d "$VFOX_INSTALL_DIR"
+              elif command -v python3 >/dev/null 2>&1 || command -v python >/dev/null 2>&1; then
+                EXTRACT_PYTHON="python3"
+                if ! command -v python3 >/dev/null 2>&1; then
+                  EXTRACT_PYTHON="python"
+                fi
+                if command -v cygpath >/dev/null 2>&1; then
+                  WIN_ARCHIVE="$(cygpath -w "$TMP_DIR/$ARCHIVE_NAME")"
+                  WIN_VFOX_EXE="$(cygpath -w "$VFOX_INSTALL_DIR/vfox.exe")"
+                else
+                  WIN_ARCHIVE="$TMP_DIR/$ARCHIVE_NAME"
+                  WIN_VFOX_EXE="$VFOX_INSTALL_DIR/vfox.exe"
+                fi
+                "$EXTRACT_PYTHON" -c 'import pathlib, sys, zipfile; zf = zipfile.ZipFile(sys.argv[1]); m = next((n for n in zf.namelist() if not n.endswith("/") and n.replace("\\", "/").rsplit("/", 1)[-1].lower() == "vfox.exe"), None); assert m, "vfox.exe not found in archive"; pathlib.Path(sys.argv[2]).write_bytes(zf.read(m)); zf.close()' "$WIN_ARCHIVE" "$WIN_VFOX_EXE"
+              elif command -v powershell.exe >/dev/null 2>&1 || command -v powershell >/dev/null 2>&1; then
+                PS_BIN="powershell.exe"
+                if ! command -v powershell.exe >/dev/null 2>&1; then
+                  PS_BIN="powershell"
+                fi
+                if command -v cygpath >/dev/null 2>&1; then
+                  WIN_ARCHIVE="$(cygpath -w "$TMP_DIR/$ARCHIVE_NAME")"
+                  WIN_EXTRACT_DIR="$(cygpath -w "$TMP_DIR/extracted")"
+                  WIN_VFOX_EXE="$(cygpath -w "$VFOX_INSTALL_DIR/vfox.exe")"
+                else
+                  WIN_ARCHIVE="$TMP_DIR/$ARCHIVE_NAME"
+                  WIN_EXTRACT_DIR="$TMP_DIR/extracted"
+                  WIN_VFOX_EXE="$VFOX_INSTALL_DIR/vfox.exe"
+                fi
+                "$PS_BIN" -NoProfile -Command "Expand-Archive -LiteralPath '$WIN_ARCHIVE' -DestinationPath '$WIN_EXTRACT_DIR' -Force; \$exe = Get-ChildItem -Path '$WIN_EXTRACT_DIR' -Filter 'vfox.exe' -Recurse -File | Select-Object -First 1; if (-not \$exe) { throw 'vfox.exe not found in archive' }; Copy-Item -LiteralPath \$exe.FullName -Destination '$WIN_VFOX_EXE' -Force"
+              else
+                echo "::error::No zip extraction tool found (tried unzip, python3/python, powershell)"
+                exit 1
+              fi
               ;;
             *)
               echo "::error::Unsupported OS for vfox: $OS_NAME"
